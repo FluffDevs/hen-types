@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  pull_request: {}
+  push:
+    branches:
+    - main
+
+jobs:
+  test:
+    name: typecheck / test
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+    - name: Install the tools the consumers use
+      run: npm install --no-save --no-package-lock zod@^4.1.13 vitest@^4.0.14 typescript@^5.9.3 @types/node@^24
+    - name: Typecheck
+      run: npx tsc --noEmit --strict --target es2022 --module esnext --moduleResolution bundler --skipLibCheck --types node *.ts
+    - name: Test
+      run: npx vitest run
