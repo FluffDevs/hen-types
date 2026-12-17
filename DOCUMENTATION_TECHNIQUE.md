@@ -153,7 +153,7 @@ C'est le fichier le plus volumineux et le plus central du module.
 
 | `kind` | Champs | Sens |
 |---|---|---|
-| `live` | `animator_id`, `animator_label` | Créneau en direct animé |
+| `live` | `animator_id`, `animator_label` (pseudo de l'animateur), `stream_title?` (max 140) | Créneau en direct animé. `stream_title` est le titre Twitch du direct ; absent, le titre suit le modèle des réglages Twitch |
 | `playlist` | `playlist_id`, `random` (défaut false), `max_loop?` | Lecture d'une playlist |
 | `media` | `medias: [{category: MediaCategory, media_id}]` (min 1), `random`, `max_loop?` | Pistes préenregistrées de la médiathèque |
 | `alternate` | `sources: AlternateSource[]` (min 2) | Rotation entre plusieurs sources |

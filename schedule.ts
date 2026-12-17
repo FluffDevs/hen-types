@@ -85,6 +85,7 @@ export const ScheduleContent = z.discriminatedUnion("kind", [
 		kind: z.literal("live"),
 		animator_id: z.string(),
 		animator_label: z.string(),
+		stream_title: z.string().trim().max(140).optional(),
 	}),
 	PlaylistContent,
 	MediaContent,
