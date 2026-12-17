@@ -180,9 +180,37 @@ export const SLOT_TYPES: Record<
 };
 
 /**
- * The server will interpret ALL dates and time, for the whole Schedule, as UTC
- * The frontend / client is responsible to convert them to/from UTC on their side
+ * Fuseau de reference d'un planning qui n'en declare pas : celui dans lequel les
+ * heures de `days` ont toujours ete saisies dans l'editeur.
  */
+export const DEFAULT_SCHEDULE_TIMEZONE = "Europe/Paris";
+
+export function isValidTimeZone(tz: string): boolean {
+	if (typeof tz !== "string" || tz.length === 0) return false;
+	if (tz === "UTC") return true;
+	if (/^[+\-−]/.test(tz)) return false;
+	try {
+		return (
+			new Intl.DateTimeFormat("en-US", { timeZone: tz }).resolvedOptions()
+				.timeZone === tz
+		);
+	} catch {
+		return false;
+	}
+}
+
+export const ScheduleTimezone = z.string().min(1).refine(isValidTimeZone, {
+	message: "Fuseau horaire IANA canonique attendu (ex. Europe/Paris, UTC)",
+});
+
+const SCHEDULE_DURATION_RE =
+	/^P(?!$)(?:(\d+)W)?(?:(\d+)D)?(?:T(?=\d)(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$/;
+
+export const ScheduleDuration = z.string().regex(SCHEDULE_DURATION_RE, {
+	message:
+		"Duree ISO 8601 attendue en semaines, jours, heures, minutes ou secondes (ex. PT1H30M) ; annees, mois et virgule decimale refuses",
+});
+
 export const ScheduleEvent = z.object({
 	timing: z.union([
 		z.object({
@@ -200,7 +228,7 @@ export const ScheduleEvent = z.object({
 	title: z.string(),
 	description: z.string().default(""),
 	slot_type: SlotType,
-	duration: z.iso.duration(),
+	duration: ScheduleDuration,
 	priority: z.number().int().min(0).max(100).default(1),
 	content: ScheduleContent,
 	created_by: z.string(),
@@ -210,11 +238,219 @@ export const ScheduleEvent = z.object({
 });
 export type ScheduleEvent = z.infer<typeof ScheduleEvent>;
 
+export const WallClockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, {
+	message: "Heure attendue au format HH:MM",
+});
+export type WallClockTime = z.infer<typeof WallClockTime>;
+
+export const ExplicitRestriction = z
+	.object({
+		enabled: z.boolean().default(false),
+		from: WallClockTime,
+		to: WallClockTime,
+	})
+	.refine((r) => !r.enabled || r.from !== r.to, {
+		message: "Le debut et la fin de la plage doivent etre differents",
+		path: ["to"],
+	});
+export type ExplicitRestriction = z.infer<typeof ExplicitRestriction>;
+
 export const FullSchedule = z.object({
 	events: ScheduleEvent.array(),
 	default_playlist_id: z.string().optional(),
+	timezone: ScheduleTimezone.default(DEFAULT_SCHEDULE_TIMEZONE),
+	explicit_restriction: ExplicitRestriction.optional(),
 });
 export type FullSchedule = z.infer<typeof FullSchedule>;
+
+const DAY_MS = 86_400_000;
+
+type RecurringTiming = Extract<
+	ScheduleEvent["timing"],
+	{ repeat_every_weeks: number }
+>;
+
+export function isRecurringTiming(
+	timing: ScheduleEvent["timing"],
+): timing is RecurringTiming {
+	return "repeat_every_weeks" in timing;
+}
+
+export function parseIsoDurationMs(iso: string): number {
+	const m = SCHEDULE_DURATION_RE.exec((iso ?? "").trim());
+	if (!m) return 0;
+	const [, w, d, h, min, s] = m;
+	return (
+		(Number(w ?? 0) * 7 * 24 * 3600 +
+			Number(d ?? 0) * 24 * 3600 +
+			Number(h ?? 0) * 3600 +
+			Number(min ?? 0) * 60 +
+			Number(s ?? 0)) *
+		1000
+	);
+}
+
+const offsetFormatters = new Map<string, Intl.DateTimeFormat>();
+
+export function timeZoneOffsetMs(utcMs: number, tz: string): number {
+	let fmt = offsetFormatters.get(tz);
+	if (!fmt) {
+		fmt = new Intl.DateTimeFormat("en-US", {
+			timeZone: tz,
+			hourCycle: "h23",
+			year: "numeric",
+			month: "2-digit",
+			day: "2-digit",
+			hour: "2-digit",
+			minute: "2-digit",
+			second: "2-digit",
+		});
+		offsetFormatters.set(tz, fmt);
+	}
+	const p: Record<string, number> = {};
+	for (const part of fmt.formatToParts(new Date(utcMs))) {
+		if (part.type !== "literal") p[part.type] = Number(part.value);
+	}
+	const asUtc = Date.UTC(
+		p.year,
+		p.month - 1,
+		p.day,
+		p.hour === 24 ? 0 : p.hour,
+		p.minute,
+		p.second,
+	);
+	return asUtc - (utcMs - (((utcMs % 1000) + 1000) % 1000));
+}
+
+export function zonedWallTimeToUtcMs(wallMs: number, tz: string): number {
+	const before = timeZoneOffsetMs(wallMs - DAY_MS, tz);
+	const after = timeZoneOffsetMs(wallMs + DAY_MS, tz);
+	const candidates = [wallMs - before, wallMs - after].filter(
+		(utc) => timeZoneOffsetMs(utc, tz) === wallMs - utc,
+	);
+	if (candidates.length > 0) return Math.min(...candidates);
+	return wallMs - before;
+}
+
+function epochDay(ms: number): number {
+	return Math.floor(ms / DAY_MS);
+}
+
+function isoWeekdayFromEpochDay(day: number): number {
+	return ((((day + 3) % 7) + 7) % 7) + 1;
+}
+
+function mondayEpochDay(day: number): number {
+	return day - (isoWeekdayFromEpochDay(day) - 1);
+}
+
+export type EventOccurrence = {
+	event: ScheduleEvent;
+	source: "recurring" | "one_off";
+	startAt: number;
+	endAt: number;
+};
+
+export function expandEventOccurrences(
+	event: ScheduleEvent,
+	timezone: string,
+	fromMs: number,
+	toMs: number,
+): EventOccurrence[] {
+	const durationMs = parseIsoDurationMs(event.duration);
+	if (durationMs <= 0) return [];
+
+	if (!isRecurringTiming(event.timing)) {
+		const startAt = new Date(event.timing.date).getTime();
+		if (Number.isNaN(startAt)) return [];
+		const endAt = startAt + durationMs;
+		return endAt > fromMs && startAt < toMs
+			? [{ event, source: "one_off", startAt, endAt }]
+			: [];
+	}
+
+	const t = event.timing;
+	const firstMs = new Date(t.first_occurence).getTime();
+	const parsedLastMs = t.last_occurence
+		? new Date(t.last_occurence).getTime()
+		: Number.NaN;
+	const lastMs = Number.isNaN(parsedLastMs)
+		? Number.POSITIVE_INFINITY
+		: parsedLastMs;
+	if (Number.isNaN(firstMs)) return [];
+	if (Number.isNaN(fromMs) || Number.isNaN(toMs)) return [];
+	const untilMs = Math.min(toMs, lastMs);
+	if (!Number.isFinite(fromMs) || !Number.isFinite(untilMs)) {
+		throw new RangeError(
+			"expandEventOccurrences : fenetre non bornee pour un evenement recurrent",
+		);
+	}
+	const period = Math.max(1, t.repeat_every_weeks);
+	const firstDay = epochDay(firstMs);
+	const firstMonday = mondayEpochDay(firstDay);
+	const occurences = t.days.map((occ) => {
+		const { isoDay, time } = parseDayOccurence(occ);
+		const [h, m, s] = time.split(":").map(Number);
+		return {
+			isoDay,
+			timeMs: ((h || 0) * 3600 + (m || 0) * 60 + (s || 0)) * 1000,
+		};
+	});
+
+	const out: EventOccurrence[] = [];
+	const startDay = Math.max(epochDay(fromMs - durationMs) - 2, firstDay);
+	const endDay = epochDay(untilMs) + 2;
+	for (let day = startDay; day <= endDay; day++) {
+		const weeksSince = (mondayEpochDay(day) - firstMonday) / 7;
+		if (weeksSince < 0 || weeksSince % period !== 0) continue;
+		const isoWeekday = isoWeekdayFromEpochDay(day);
+		for (const occ of occurences) {
+			if (occ.isoDay !== isoWeekday) continue;
+			const startAt = zonedWallTimeToUtcMs(day * DAY_MS + occ.timeMs, timezone);
+			if (day < firstDay || startAt > lastMs) continue;
+			const endAt = startAt + durationMs;
+			if (endAt > fromMs && startAt < toMs) {
+				out.push({ event, source: "recurring", startAt, endAt });
+			}
+		}
+	}
+	return out;
+}
+
+function wallClockMinutes(time: string): number {
+	const [h, m] = time.split(":").map(Number);
+	return (h || 0) * 60 + (m || 0);
+}
+
+export function wallMinuteOfDay(instantMs: number, tz: string): number {
+	const wall = instantMs + timeZoneOffsetMs(instantMs, tz);
+	return Math.floor((((wall % DAY_MS) + DAY_MS) % DAY_MS) / 60_000);
+}
+
+export function isInRestrictedWindow(
+	restriction: Pick<ExplicitRestriction, "from" | "to">,
+	minute: number,
+): boolean {
+	const from = wallClockMinutes(restriction.from);
+	const to = wallClockMinutes(restriction.to);
+	if (from === to) return false;
+	return from < to
+		? minute >= from && minute < to
+		: minute >= from || minute < to;
+}
+
+export function isExplicitAllowedAt(
+	schedule: {
+		explicit_restriction?: ExplicitRestriction;
+		timezone?: string;
+	},
+	instantMs: number,
+): boolean {
+	const restriction = schedule.explicit_restriction;
+	if (!restriction?.enabled) return true;
+	const tz = schedule.timezone || DEFAULT_SCHEDULE_TIMEZONE;
+	return !isInRestrictedWindow(restriction, wallMinuteOfDay(instantMs, tz));
+}
 
 export const ScheduleWithMetadata = FullSchedule.extend({
 	version: z.string(),
@@ -243,9 +479,8 @@ export type ResolvedSlot = z.infer<typeof ResolvedSlot>;
 
 // --- Helpers client (front) -------------------------------------------------
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 // biome-ignore lint/suspicious/noExplicitAny: reponse JSON libre, validee ensuite par zod
-type Json = any;
+type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 async function safeJson(res: Response): Promise<Json> {
 	try {

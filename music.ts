@@ -20,6 +20,18 @@ export const MusicTags = z.object({
 });
 export type MusicTags = z.infer<typeof MusicTags>;
 
+export const LUFS_SILENCE_FLOOR = -70;
+export const TRUE_PEAK_FLOOR = -100;
+
+export function isSilentLoudness(lufs: number | undefined): boolean {
+	return lufs !== undefined && lufs <= LUFS_SILENCE_FLOOR;
+}
+
+const silenceToFloor = (floor: number) => (value: unknown) =>
+	value === null || (typeof value === "number" && value < floor)
+		? floor
+		: value;
+
 // Stored to S3 Annotation, support up to 1 Mo, stored as UTF-8 JSON encoded
 export const MusicMetadata = z.object({
 	title: z.string(),
@@ -34,6 +46,28 @@ export const MusicMetadata = z.object({
 	cue_in: z.coerce.number().optional(),
 	cue_out: z.coerce.number().optional(),
 	sacem_registry: z.string().optional(),
+	lufs: z
+		.preprocess(
+			silenceToFloor(LUFS_SILENCE_FLOOR),
+			z.number().min(LUFS_SILENCE_FLOOR).max(10),
+		)
+		.optional()
+		.catch(undefined)
+		.meta({
+			description:
+				"Integrated loudness of the file, in LUFS (-70 = measured, silent)",
+		}),
+	true_peak: z
+		.preprocess(
+			silenceToFloor(TRUE_PEAK_FLOOR),
+			z.number().min(TRUE_PEAK_FLOOR).max(30),
+		)
+		.optional()
+		.catch(undefined)
+		.meta({
+			description:
+				"Maximum true peak of the file (4x oversampled), in dBTP (-100 = digital silence)",
+		}),
 });
 export type MusicMetadata = z.infer<typeof MusicMetadata>;
 
