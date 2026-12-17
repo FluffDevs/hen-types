@@ -34,7 +34,6 @@ describe("volume mesure (lufs / true_peak)", () => {
 			expect(parsed.true_peak).toBe(TRUE_PEAK_FLOOR);
 			expect(isSilentLoudness(parsed.lufs)).toBe(true);
 		}
-		// Silence en LUFS (sous la porte) mais crete mesurable : la crete est gardee.
 		const quiet = MusicMetadata.parse({
 			...base,
 			lufs: Number.NEGATIVE_INFINITY,

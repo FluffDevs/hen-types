@@ -196,14 +196,12 @@ describe("fuseau horaire du planning", () => {
 	});
 
 	it("pousse une heure sautee (passage a l'heure d'ete) d'une heure", () => {
-		// 29 mars 2026 : 02:00 -> 03:00 a Paris. 02:30 n'existe pas, on joue a 03:30.
 		expect(
 			iso(zonedWallTimeToUtcMs(wall(2026, 3, 29, 2, 30), "Europe/Paris")),
 		).toBe("2026-03-29T01:30:00.000Z");
 	});
 
 	it("prend la premiere d'une heure doublee (passage a l'heure d'hiver)", () => {
-		// 25 octobre 2026 : 03:00 -> 02:00 a Paris. 02:30 arrive deux fois.
 		expect(
 			iso(zonedWallTimeToUtcMs(wall(2026, 10, 25, 2, 30), "Europe/Paris")),
 		).toBe("2026-10-25T00:30:00.000Z");
@@ -234,7 +232,6 @@ describe("fuseau horaire du planning", () => {
 	});
 
 	it("rattache au bon jour un creneau dont l'heure UTC tombe la veille", () => {
-		// Lundi 00:30 a Paris = dimanche 23:30 UTC.
 		const out = expandEventOccurrences(
 			liveEvent(["MONDAY:00:30:00"]),
 			"Europe/Paris",
@@ -305,9 +302,6 @@ describe("fuseau horaire du planning", () => {
 	});
 
 	it("joue des la premiere semaine un lundi 00:30 a Paris (dimanche 23:30 UTC)", () => {
-		// first_occurence = lundi 5 janvier 2026 a minuit UTC. Lundi 00:30 a Paris
-		// = dimanche 4 janvier 23:30 UTC, avant l'instant d'ancrage mais le jour
-		// mural (lundi 5) n'est pas avant la date d'ancrage : l'occurrence joue.
 		const out = expandEventOccurrences(
 			liveEvent(["MONDAY:00:30:00"]),
 			"Europe/Paris",
@@ -321,7 +315,6 @@ describe("fuseau horaire du planning", () => {
 	});
 
 	it("compare la date murale a la date UTC de first_occurence, pas l'instant", () => {
-		// Ancrage mercredi 7 janvier 2026 a 20:00 UTC.
 		const e = liveEvent(
 			["MONDAY:10:00:00", "WEDNESDAY:00:30:00", "WEDNESDAY:10:00:00"],
 			{ first_occurence: "2026-01-07T20:00:00.000Z" },
@@ -332,9 +325,6 @@ describe("fuseau horaire du planning", () => {
 			Date.parse("2026-01-05T00:00:00Z"),
 			Date.parse("2026-01-08T00:00:00Z"),
 		);
-		// Lundi 5 : date murale avant l'ancrage, ecarte. Mercredi 00:30 Paris
-		// (mardi 23:30 UTC) et mercredi 10:00 Paris (avant 20:00 UTC) : le jour
-		// mural est le 7, ils jouent.
 		expect(out.map((o) => iso(o.startAt))).toEqual([
 			"2026-01-06T23:30:00.000Z",
 			"2026-01-07T09:00:00.000Z",
@@ -342,8 +332,6 @@ describe("fuseau horaire du planning", () => {
 	});
 
 	it("ecarte un jour mural anterieur a l'ancrage meme si l'instant UTC est apres", () => {
-		// Fuseau a l'ouest d'UTC : mardi 23:00 a New York = mercredi 04:00 UTC,
-		// date UTC egale a l'ancrage, mais date murale (mardi) anterieure.
 		const e = liveEvent(["TUESDAY:23:00:00", "WEDNESDAY:23:00:00"], {
 			first_occurence: "2026-01-07T00:00:00.000Z",
 		});
@@ -370,9 +358,9 @@ describe("fuseau horaire du planning", () => {
 			Date.parse("2026-04-06T00:00:00Z"),
 		);
 		expect(out.map((o) => iso(o.startAt))).toEqual([
-			"2026-03-22T01:30:00.000Z", // 02:30 CET
-			"2026-03-29T01:30:00.000Z", // 03:30 CEST (02:30 n'existe pas)
-			"2026-04-05T00:30:00.000Z", // 02:30 CEST
+			"2026-03-22T01:30:00.000Z",
+			"2026-03-29T01:30:00.000Z",
+			"2026-04-05T00:30:00.000Z",
 		]);
 		for (const o of out) expect(o.endAt - o.startAt).toBe(2 * 3_600_000);
 	});
@@ -385,15 +373,13 @@ describe("fuseau horaire du planning", () => {
 			Date.parse("2026-11-02T00:00:00Z"),
 		);
 		expect(out.map((o) => iso(o.startAt))).toEqual([
-			"2026-10-18T00:30:00.000Z", // 02:30 CEST
-			"2026-10-25T00:30:00.000Z", // premiere 02:30 (CEST)
-			"2026-11-01T01:30:00.000Z", // 02:30 CET
+			"2026-10-18T00:30:00.000Z",
+			"2026-10-25T00:30:00.000Z",
+			"2026-11-01T01:30:00.000Z",
 		]);
 	});
 
 	it("garde une occurrence longue commencee avant la fenetre et encore en cours", () => {
-		// Vendredi 20 novembre 2026 20:00 Paris (19:00 UTC), 4 jours : jusqu'au
-		// mardi 24 19:00 UTC. Fenetre : lundi 23 a midi.
 		const e = {
 			...liveEvent(["FRIDAY:20:00:00"]),
 			duration: "P4D",
@@ -481,7 +467,6 @@ describe("duree d'un creneau", () => {
 			"",
 		]) {
 			expect(ScheduleDuration.safeParse(bad).success).toBe(false);
-			// Ce que le schema refuse, parseIsoDurationMs le ramene a 0.
 			expect(parseIsoDurationMs(bad)).toBe(0);
 		}
 	});
@@ -572,22 +557,18 @@ describe("restriction des titres explicites", () => {
 	});
 
 	it("lit la plage en heure de Paris, heure d'hiver", () => {
-		// Hiver : Paris = UTC+1. 06:00 Paris = 05:00 UTC, 22:00 Paris = 21:00 UTC.
 		const s = paris(day);
 		expect(isExplicitAllowedAt(s, at("2026-11-22T04:59:00Z"))).toBe(true);
 		expect(isExplicitAllowedAt(s, at("2026-11-22T05:00:00Z"))).toBe(false);
 		expect(isExplicitAllowedAt(s, at("2026-11-22T20:59:59Z"))).toBe(false);
-		// Borne de fin exclue : 22:00 pile est autorise.
 		expect(isExplicitAllowedAt(s, at("2026-11-22T21:00:00Z"))).toBe(true);
 	});
 
 	it("suit l'heure d'ete (DST) sans glisser", () => {
-		// Ete : Paris = UTC+2. 06:00 Paris = 04:00 UTC.
 		const s = paris(day);
 		expect(isExplicitAllowedAt(s, at("2026-07-05T03:59:00Z"))).toBe(true);
 		expect(isExplicitAllowedAt(s, at("2026-07-05T04:00:00Z"))).toBe(false);
 		expect(isExplicitAllowedAt(s, at("2026-07-05T20:00:00Z"))).toBe(true);
-		// En UTC, la meme plage est decalee : la regle depend bien du fuseau.
 		expect(
 			isExplicitAllowedAt(
 				{ timezone: "UTC", explicit_restriction: day },
@@ -597,13 +578,10 @@ describe("restriction des titres explicites", () => {
 	});
 
 	it("gere les nuits de changement d'heure", () => {
-		// 29 mars 2026, 02:00 -> 03:00 a Paris. Plage 02:30 -> 03:30 (murale) :
-		// a 01:00 UTC il est 03:00 a Paris, donc dans la plage.
 		const spring = paris({ enabled: true, from: "02:30", to: "03:30" });
 		expect(isExplicitAllowedAt(spring, at("2026-03-29T00:59:00Z"))).toBe(true);
 		expect(isExplicitAllowedAt(spring, at("2026-03-29T01:00:00Z"))).toBe(false);
 		expect(isExplicitAllowedAt(spring, at("2026-03-29T01:30:00Z"))).toBe(true);
-		// 25 octobre 2026, 03:00 -> 02:00 : 02:30 arrive deux fois, interdit les deux.
 		const autumn = paris({ enabled: true, from: "02:00", to: "03:00" });
 		expect(isExplicitAllowedAt(autumn, at("2026-10-25T00:30:00Z"))).toBe(false);
 		expect(isExplicitAllowedAt(autumn, at("2026-10-25T01:30:00Z"))).toBe(false);

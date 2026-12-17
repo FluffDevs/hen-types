@@ -1,28 +1,10 @@
-/**
- * Catalogue des droits Fluff Radio (groupes Cognito) et helpers purs.
- *
- * Regles (specification validee par le responsable) :
- * - un groupe Cognito = un droit, au format `page:action` (ou
- *   `page:action:categorie` pour les medias) ;
- * - les droits sont totalement independants : aucun n'en implique un autre
- *   (avoir `uploads:delete:musics` ne donne PAS `uploads:read:musics`) ;
- * - `admin:all` donne tout, pages presentes et futures ;
- * - les groupes `team:*` ne donnent aucun droit (appartenance seulement) ;
- * - pendant la transition, les anciens groupes (`admins`, `StaffRadio`...)
- *   restent acceptes via `LEGACY_GROUP_MIGRATION` (option `legacyAliases`).
- *
- * Ce module est partage par le backend (`src/models/permissions`) et le front
- * (`#/hen-types/permissions`). Il ne fait aucun appel reseau.
- */
 import { MediaCategory } from "./music";
 
-/** Acces total, toutes pages et actions, presentes et futures. */
 export const ADMIN_ALL = "admin:all" as const;
 export type AdminAll = typeof ADMIN_ALL;
 
 export const MEDIA_CATEGORIES = MediaCategory.options;
 
-/** Libelles FR des categories, alignes sur le front (`mediaCategoryLabels`). */
 export const MEDIA_CATEGORY_LABELS: Record<MediaCategory, string> = {
 	musics: "Musiques",
 	jingles: "Jingles / habillage",
@@ -44,7 +26,6 @@ export const ACTION_LABELS: Record<PermissionAction, string> = {
 const CRUD = ["read", "create", "update", "delete"] as const;
 type Crud = (typeof CRUD)[number];
 
-/** Tous les droits du catalogue, sous forme de type litteral. */
 export type Permission =
 	| "dashboard:read"
 	| `library:read:${MediaCategory}`
@@ -81,15 +62,12 @@ export type PageSlug =
 
 export type PageDefinition = {
 	slug: PageSlug;
-	/** Libelle FR affiche dans la page Gestion des droits. */
 	label: string;
 	description: string;
 	actions: readonly PermissionAction[];
-	/** Vrai : un 3e segment `:categorie` par categorie de media. */
 	byCategory: boolean;
 };
 
-/** Le catalogue, dans l'ordre d'affichage. */
 export const PERMISSION_PAGES: readonly PageDefinition[] = [
 	{
 		slug: "dashboard",
@@ -207,7 +185,6 @@ export type TeamGroup =
 	| "team:associate"
 	| "team:streamer";
 
-/** Groupes d'appartenance : AUCUN droit, ils identifient les personnes. */
 export const TEAM_GROUPS: readonly {
 	name: TeamGroup;
 	label: string;
@@ -231,12 +208,10 @@ export const TEAM_GROUPS: readonly {
 	},
 ];
 
-/** Groupes connus hors refonte : affiches, jamais modifies par le panel. */
 export const EXTERNAL_GROUPS: readonly { name: string; label: string }[] = [
 	{ name: "gestionconvsfur", label: "Gestion des conventions (externe)" },
 ];
 
-/** Tout groupe gere par le catalogue (droits + admin:all + team). */
 export type CatalogGroup = AdminAll | Permission | TeamGroup;
 
 export type LegacyGroup =
@@ -254,15 +229,6 @@ const categoryPermissions = <P extends string>(
 ): `${P}:${MediaCategory}`[] =>
 	MEDIA_CATEGORIES.map((c) => `${prefix}:${c}` as const);
 
-/**
- * Correspondances validees anciens -> nouveaux groupes. Sert a la fois :
- * - d'alias pendant la transition (un ancien groupe donne les nouveaux droits) ;
- * - de plan de migration (ajout des membres dans les nouveaux groupes).
- *
- * Avant la refonte, la page Accueil etait ouverte a tous les anciens groupes
- * (`ALL_STAFF_GROUPS` du front) : chacun donne donc `dashboard:read`.
- * `admins` n'en a pas besoin, `admin:all` donne tout.
- */
 export const LEGACY_GROUP_MIGRATION: Readonly<
 	Record<LegacyGroup, readonly CatalogGroup[]>
 > = {
@@ -291,7 +257,6 @@ export const LEGACY_GROUP_MIGRATION: Readonly<
 		"branding:create",
 		"branding:update",
 		"branding:delete",
-		// `/api/streaming/awoo-control` (skip...) etait ouvert a ProgrammeursRadio.
 		"monitoring:read",
 		"monitoring:update",
 	],
@@ -310,10 +275,6 @@ export const LEGACY_GROUPS = Object.keys(
 ) as LegacyGroup[];
 
 export type PermissionOptions = {
-	/**
-	 * Accepter les anciens groupes comme alias (periode de transition).
-	 * Defaut : true. A passer a false une fois les anciens groupes supprimes.
-	 */
 	legacyAliases?: boolean;
 };
 
@@ -341,12 +302,10 @@ const EXTERNAL_SET: ReadonlySet<string> = new Set(
 );
 const LEGACY_SET: ReadonlySet<string> = new Set(LEGACY_GROUPS);
 
-/** Tous les droits du catalogue (sans `admin:all` ni `team:*`). */
 export function allPermissions(): Permission[] {
 	return [...CATALOG];
 }
 
-/** Tous les groupes a creer dans Cognito : `admin:all`, droits, `team:*`. */
 export function allCatalogGroups(): CatalogGroup[] {
 	return [ADMIN_ALL, ...CATALOG, ...TEAM_GROUPS.map((t) => t.name)];
 }
@@ -375,10 +334,6 @@ export type GroupKind =
 	| "external"
 	| "unknown";
 
-/**
- * Nature d'un groupe Cognito. `external` et `unknown` sont affiches « non
- * geres » et ne sont jamais modifies ni supprimes automatiquement.
- */
 export function classifyGroup(name: string): GroupKind {
 	if (name === ADMIN_ALL) return "admin";
 	if (CATALOG_SET.has(name)) return "permission";
@@ -410,7 +365,6 @@ export function pageDefinition(slug: PageSlug): PageDefinition {
 	return page;
 }
 
-/** « Fichiers audio — Créer — Musiques », pour l'affichage et le journal. */
 export function permissionLabel(value: string): string {
 	if (value === ADMIN_ALL) return "Accès total (admin:all)";
 	const team = TEAM_GROUPS.find((t) => t.name === value);
@@ -425,7 +379,6 @@ export function permissionLabel(value: string): string {
 	return parts.join(" — ");
 }
 
-/** Description posee sur le groupe Cognito a sa creation (max 2048 car.). */
 export function catalogGroupDescription(name: CatalogGroup): string {
 	if (name === ADMIN_ALL) {
 		return "Fluff Radio : accès total à toutes les pages et actions, présentes et futures.";
@@ -435,10 +388,6 @@ export function catalogGroupDescription(name: CatalogGroup): string {
 	return `Fluff Radio : ${permissionLabel(name)}`;
 }
 
-/**
- * Groupes effectifs : les groupes du jeton, plus (si les alias sont actifs)
- * les nouveaux groupes que donnent les anciens.
- */
 export function effectiveGroups(
 	groups: readonly string[] | null | undefined,
 	options: PermissionOptions = {},
@@ -462,11 +411,6 @@ export function isAdmin(
 	return effectiveGroups(groups, options).has(ADMIN_ALL);
 }
 
-/**
- * Vrai si les groupes donnent ce droit. `admin:all` donne tout ; aucun autre
- * droit n'en implique un autre. `hasPermission(groups, "admin:all")` teste
- * l'acces total seul.
- */
 export function hasPermission(
 	groups: readonly string[] | null | undefined,
 	permission: Permission | AdminAll,
@@ -476,7 +420,6 @@ export function hasPermission(
 	return effective.has(ADMIN_ALL) || effective.has(permission);
 }
 
-/** Vrai si au moins un des droits est accorde (liste vide : faux, sauf admin). */
 export function hasAnyPermission(
 	groups: readonly string[] | null | undefined,
 	permissions: readonly (Permission | AdminAll)[],
@@ -487,11 +430,6 @@ export function hasAnyPermission(
 	return permissions.some((p) => effective.has(p));
 }
 
-/**
- * Droits effectifs, tries dans l'ordre du catalogue. `admin:all` est developpe
- * en tout le catalogue actuel (l'acces aux pages futures se teste avec
- * `hasPermission`).
- */
 export function permissionsOf(
 	groups: readonly string[] | null | undefined,
 	options: PermissionOptions = {},
@@ -502,15 +440,11 @@ export function permissionsOf(
 }
 
 export type LegacyMigrationPlan = {
-	/** Anciens groupes portes par l'utilisateur. */
 	legacy: LegacyGroup[];
-	/** Nouveaux groupes a ajouter (deja presents exclus), ordre du catalogue. */
 	add: CatalogGroup[];
-	/** Nouveaux groupes deja presents (rien a faire). */
 	alreadyPresent: CatalogGroup[];
 };
 
-/** Ce que la migration doit ajouter a un utilisateur, d'apres ses groupes. */
 export function legacyMigrationPlan(
 	userGroups: readonly string[],
 ): LegacyMigrationPlan {
@@ -528,24 +462,8 @@ export function legacyMigrationPlan(
 	};
 }
 
-/**
- * Usage d'une route media :
- * - `list` : liste et metadonnees, sans lien de telechargement ;
- * - `download` : ecoute / telechargement (fichier ou identifiants S3) ;
- * - `create` / `update` / `delete` : envoi, metadonnees, suppression.
- */
 export type MediaAccess = "list" | "download" | "create" | "update" | "delete";
 
-/**
- * Droits qui ouvrent un usage media pour une categorie. Une route media sert
- * plusieurs pages, d'ou plusieurs droits possibles (un seul suffit) :
- * - Mediatheque (`library:read:<cat>`) et Fichiers audio (`uploads:*:<cat>`) ;
- * - Habillage d'antenne (`branding:*`) pour la categorie `jingles` ;
- * - Validation musiques (`music-validation:*`) pour `musics` ;
- * - Programmations (`schedule:read`) et Playlists (`playlists:read`, `musics`)
- *   en liste seulement : ces pages doivent nommer les medias qu'elles
- *   referencent, sans pouvoir les ecouter ni les telecharger.
- */
 export function mediaPermissions(
 	access: MediaAccess,
 	category: MediaCategory,
@@ -591,7 +509,6 @@ export function canAccessMedia(
 	return hasAnyPermission(groups, mediaPermissions(access, category), options);
 }
 
-/** Categories pour lesquelles l'usage est ouvert. */
 export function mediaCategoriesFor(
 	groups: readonly string[] | null | undefined,
 	access: MediaAccess,

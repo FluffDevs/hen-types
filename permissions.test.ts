@@ -27,7 +27,6 @@ describe("catalogue", () => {
 	it("contient les droits attendus, sans doublon", () => {
 		const all = allPermissions();
 		expect(new Set(all).size).toBe(all.length);
-		// 1 + 6 + 24 + 4*4 (playlists, schedule, branding, streamers) + 2 + 2 + 1 + 1 + 2 + 2 + 1 + 2
 		expect(all).toHaveLength(1 + 6 + 24 + 16 + 2 + 2 + 1 + 1 + 2 + 2 + 1 + 2);
 		for (const p of [
 			"dashboard:read",
@@ -147,7 +146,6 @@ describe("hasPermission", () => {
 		expect(hasPermission(["Streamers"], "branding:read")).toBe(true);
 		expect(hasPermission(["Streamers"], "branding:update")).toBe(false);
 		expect(hasPermission(["AccesAuxStatus"], "monitoring:update")).toBe(false);
-		// /api/streaming/awoo-control (skip) etait ouvert a ProgrammeursRadio.
 		expect(hasPermission(["ProgrammeursRadio"], "monitoring:read")).toBe(true);
 		expect(hasPermission(["ProgrammeursRadio"], "monitoring:update")).toBe(
 			true,
